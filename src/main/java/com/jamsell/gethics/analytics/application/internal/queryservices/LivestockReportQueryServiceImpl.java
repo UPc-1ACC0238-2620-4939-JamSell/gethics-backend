@@ -46,11 +46,14 @@ public class LivestockReportQueryServiceImpl implements LivestockReportQueryServ
                 query.to(),
                 financeSection(query),
                 healthSection(query),
-                productivitySection(query));
+                productivitySection(query),
+                query.type(),
+                query.category());
     }
 
     private FinanceReportSection financeSection(GetLivestockReportQuery query) {
-        var figures = financialSummaryLookup.findSummary(query.ownerId(), query.from(), query.to());
+        var figures = financialSummaryLookup.findSummary(query.ownerId(), query.from(), query.to(),
+                query.type(), query.category());
         return figures.hasMovements()
                 ? FinanceReportSection.of(figures.totalIncome(), figures.totalExpense())
                 : FinanceReportSection.limited(LIMITED_DATA_MESSAGE);

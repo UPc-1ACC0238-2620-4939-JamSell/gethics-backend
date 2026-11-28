@@ -24,6 +24,12 @@ public class LivestockReportCsvWriter {
         row(csv, "Reporte", "Propietario", report.ownerId().toString());
         row(csv, "Reporte", "Desde", report.from().toString());
         row(csv, "Reporte", "Hasta", report.to().toString());
+        if (report.type() != null) {
+            row(csv, "Reporte", "Tipo de movimiento", report.type().name());
+        }
+        if (report.category() != null) {
+            row(csv, "Reporte", "Categoria", report.category());
+        }
         finance(csv, report.finance());
         section(csv, "Salud", report.health());
         section(csv, "Productividad", report.productivity());

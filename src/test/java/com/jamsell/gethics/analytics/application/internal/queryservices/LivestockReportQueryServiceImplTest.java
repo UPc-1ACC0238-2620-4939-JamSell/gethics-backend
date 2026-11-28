@@ -35,7 +35,7 @@ class LivestockReportQueryServiceImplTest {
 
     @Test
     void financeSectionUsesRealFiguresWhenThereAreMovements() {
-        when(financialSummaryLookup.findSummary(OWNER_ID, FROM, TO))
+        when(financialSummaryLookup.findSummary(OWNER_ID, FROM, TO, null, null))
                 .thenReturn(new FinancialPeriodFigures(new BigDecimal("500.00"), new BigDecimal("120.00"), 3));
 
         var report = service.handle(new GetLivestockReportQuery(OWNER_ID, FROM, TO));
@@ -53,7 +53,7 @@ class LivestockReportQueryServiceImplTest {
 
     @Test
     void financeSectionIsLimitedWhenThereAreNoMovementsInTheRange() {
-        when(financialSummaryLookup.findSummary(OWNER_ID, FROM, TO))
+        when(financialSummaryLookup.findSummary(OWNER_ID, FROM, TO, null, null))
                 .thenReturn(new FinancialPeriodFigures(BigDecimal.ZERO, BigDecimal.ZERO, 0));
 
         var report = service.handle(new GetLivestockReportQuery(OWNER_ID, FROM, TO));
@@ -64,7 +64,7 @@ class LivestockReportQueryServiceImplTest {
 
     @Test
     void healthAndProductivitySectionsAreAlwaysLimitedToday() {
-        when(financialSummaryLookup.findSummary(any(), any(), any()))
+        when(financialSummaryLookup.findSummary(any(), any(), any(), any(), any()))
                 .thenReturn(new FinancialPeriodFigures(BigDecimal.ZERO, BigDecimal.ZERO, 0));
         when(healthInsightsLookup.hasSufficientData(OWNER_ID, FROM, TO)).thenReturn(false);
         when(productivityInsightsLookup.hasSufficientData(OWNER_ID, FROM, TO)).thenReturn(false);
@@ -79,7 +79,7 @@ class LivestockReportQueryServiceImplTest {
 
     @Test
     void healthSectionIsNotLimitedWhenTheLookupReportsEnoughData() {
-        when(financialSummaryLookup.findSummary(any(), any(), any()))
+        when(financialSummaryLookup.findSummary(any(), any(), any(), any(), any()))
                 .thenReturn(new FinancialPeriodFigures(BigDecimal.ZERO, BigDecimal.ZERO, 0));
         when(healthInsightsLookup.hasSufficientData(OWNER_ID, FROM, TO)).thenReturn(true);
         when(productivityInsightsLookup.hasSufficientData(OWNER_ID, FROM, TO)).thenReturn(false);
