@@ -9,7 +9,10 @@ import com.jamsell.gethics.finance.infrastructure.persistence.jpa.repositories.F
 import com.jamsell.gethics.finance.infrastructure.persistence.jpa.repositories.FinancialTransactionRepository;
 import java.math.BigDecimal;
 import java.util.List;
+import java.util.Locale;
 import java.util.UUID;
+import org.springframework.data.domain.Sort;
+import org.springframework.data.jpa.domain.Specification;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -45,11 +48,32 @@ public class FinancialManagementQueryServiceImpl implements FinancialManagementQ
 
     private List<FinancialTransaction> findTransactions(UUID financialManagementId,
                                                          GetFinancialSummaryByOwnerQuery query) {
+        if (query.type() != null || query.category() != null) {
+            return findFiltered(financialManagementId, query);
+        }
         return query.from() == null || query.to() == null
                 ? financialTransactionRepository.findByFinancialManagementIdOrderByOccurredOnDesc(
                         financialManagementId)
                 : financialTransactionRepository.findByFinancialManagementIdAndOccurredOnBetweenOrderByOccurredOnDesc(
                         financialManagementId, query.from(), query.to());
+    }
+
+    /** US-49: los filtros (y la exclusion de anulados) se aplican en SQL (WHERE) con el mismo orden que la consulta sin filtros. */
+    private List<FinancialTransaction> findFiltered(UUID financialManagementId,
+                                                    GetFinancialSummaryByOwnerQuery query) {
+        Specification<FinancialTransaction> spec = (root, cq, cb) -> cb.and(cb.isFalse(root.get("isVoided")),
+                cb.equal(root.get("financialManagement").get("id"), financialManagementId));
+        if (query.from() != null && query.to() != null) {
+            spec = spec.and((root, cq, cb) -> cb.between(root.get("occurredOn"), query.from(), query.to()));
+        }
+        if (query.type() != null) {
+            spec = spec.and((root, cq, cb) -> cb.equal(root.get("type"), query.type()));
+        }
+        if (query.category() != null) {
+            var category = query.category().toLowerCase(Locale.ROOT);
+            spec = spec.and((root, cq, cb) -> cb.equal(cb.lower(root.get("category")), category));
+        }
+        return financialTransactionRepository.findAll(spec, Sort.by(Sort.Direction.DESC, "occurredOn"));
     }
 
     private static BigDecimal sumByType(List<FinancialTransaction> transactions, FinancialTransactionType type) {

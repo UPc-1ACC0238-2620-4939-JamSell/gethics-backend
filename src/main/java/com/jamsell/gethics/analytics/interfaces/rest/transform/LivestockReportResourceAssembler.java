@@ -17,6 +17,8 @@ public final class LivestockReportResourceAssembler {
                 report.ownerId(),
                 report.from(),
                 report.to(),
+                report.type(),
+                report.category(),
                 toResourceFromEntity(report.finance()),
                 toResourceFromEntity(report.health()),
                 toResourceFromEntity(report.productivity()));
