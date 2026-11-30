@@ -3,6 +3,7 @@ package com.jamsell.gethics.finance.application.internal.queryservices;
 import com.jamsell.gethics.finance.domain.model.entities.FinancialTransaction;
 import com.jamsell.gethics.finance.domain.model.queries.GetFinancialSummaryByOwnerQuery;
 import com.jamsell.gethics.finance.domain.model.valueobjects.FinancialPeriodSummary;
+import com.jamsell.gethics.finance.domain.model.valueobjects.FinancialTransactionStatus;
 import com.jamsell.gethics.finance.domain.model.valueobjects.FinancialTransactionType;
 import com.jamsell.gethics.finance.domain.services.FinancialManagementQueryService;
 import com.jamsell.gethics.finance.infrastructure.persistence.jpa.repositories.FinancialManagementRepository;
@@ -47,21 +48,26 @@ public class FinancialManagementQueryServiceImpl implements FinancialManagementQ
     }
 
     private List<FinancialTransaction> findTransactions(UUID financialManagementId,
-                                                         GetFinancialSummaryByOwnerQuery query) {
-        if (query.type() != null || query.category() != null) {
+                                                        GetFinancialSummaryByOwnerQuery query) {
+        if (query.type() != null || query.category() != null || query.status() != null) {
             return findFiltered(financialManagementId, query);
         }
         return query.from() == null || query.to() == null
                 ? financialTransactionRepository.findByFinancialManagementIdOrderByOccurredOnDesc(
-                        financialManagementId)
+                financialManagementId)
                 : financialTransactionRepository.findByFinancialManagementIdAndOccurredOnBetweenOrderByOccurredOnDesc(
-                        financialManagementId, query.from(), query.to());
+                financialManagementId, query.from(), query.to());
     }
 
-    /** US-49: los filtros (y la exclusion de anulados) se aplican en SQL (WHERE) con el mismo orden que la consulta sin filtros. */
+    /**
+     * US-49 / US-41: los filtros se aplican en SQL (WHERE) con el mismo orden que la consulta sin filtros. Sin estado
+     * explicito solo cuentan los movimientos vigentes; con status VOIDED solo los anulados.
+     */
     private List<FinancialTransaction> findFiltered(UUID financialManagementId,
                                                     GetFinancialSummaryByOwnerQuery query) {
-        Specification<FinancialTransaction> spec = (root, cq, cb) -> cb.and(cb.isFalse(root.get("isVoided")),
+        var voided = query.status() == FinancialTransactionStatus.VOIDED;
+        Specification<FinancialTransaction> spec = (root, cq, cb) -> cb.and(
+                cb.equal(root.get("isVoided"), voided),
                 cb.equal(root.get("financialManagement").get("id"), financialManagementId));
         if (query.from() != null && query.to() != null) {
             spec = spec.and((root, cq, cb) -> cb.between(root.get("occurredOn"), query.from(), query.to()));

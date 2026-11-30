@@ -2,6 +2,8 @@ package com.jamsell.gethics.finance.interfaces.rest;
 
 import com.jamsell.gethics.finance.domain.model.commands.VoidTransactionCommand;
 import com.jamsell.gethics.finance.domain.model.queries.GetFinancialSummaryByOwnerQuery;
+import com.jamsell.gethics.finance.domain.model.valueobjects.FinancialTransactionStatus;
+import com.jamsell.gethics.finance.domain.model.valueobjects.FinancialTransactionType;
 import com.jamsell.gethics.finance.domain.services.FinancialManagementCommandService;
 import com.jamsell.gethics.finance.domain.services.FinancialManagementQueryService;
 import com.jamsell.gethics.finance.interfaces.rest.resources.FinancialSummaryResource;
@@ -29,6 +31,8 @@ public class FinancialTransactionController {
 
     private static final String NO_MOVEMENTS_MESSAGE = "No existen movimientos registrados para el periodo "
             + "seleccionado.";
+    private static final String NO_MATCHING_MOVEMENTS_MESSAGE = "No existen movimientos para el criterio "
+            + "seleccionado.";
 
     private final FinancialManagementCommandService commandService;
     private final FinancialManagementQueryService queryService;
@@ -42,8 +46,8 @@ public class FinancialTransactionController {
     @Operation(summary = "Registrar un ingreso o egreso",
             description = "Crea un movimiento financiero del ganadero (INCOME o EXPENSE) con monto, fecha y categoria.")
     @ApiResponses({
-        @ApiResponse(responseCode = "201", description = "Movimiento registrado"),
-        @ApiResponse(responseCode = "400", description = "Datos invalidos (monto <= 0 o campos obligatorios vacios)")
+            @ApiResponse(responseCode = "201", description = "Movimiento registrado"),
+            @ApiResponse(responseCode = "400", description = "Datos invalidos (monto <= 0 o campos obligatorios vacios)")
     })
     @PostMapping
     public ResponseEntity<TransactionResource> register(@Valid @RequestBody RegisterTransactionResource resource) {
@@ -54,27 +58,33 @@ public class FinancialTransactionController {
     }
 
     @Operation(summary = "Balance economico del ganadero",
-            description = "Devuelve ingresos, egresos, saldo y movimientos activos. Sin from/to usa todo el historial; "
-                    + "con from y to filtra el periodo. Los movimientos anulados no cuentan. Si no hay movimientos "
-                    + "devuelve 200 con un mensaje.")
+            description = "Devuelve ingresos, egresos, saldo y movimientos. Sin filtros usa todo el historial de "
+                    + "movimientos vigentes. Filtros opcionales: from y to (juntos), type (INCOME o EXPENSE) y "
+                    + "status (ACTIVE o VOIDED). Los totales salen solo de los movimientos filtrados. Si no hay "
+                    + "movimientos devuelve 200 con un mensaje.")
     @ApiResponses({
-        @ApiResponse(responseCode = "200", description = "Balance calculado"),
-        @ApiResponse(responseCode = "400", description = "Periodo invalido (falta from o to, o from es posterior a to)")
+            @ApiResponse(responseCode = "200", description = "Balance calculado"),
+            @ApiResponse(responseCode = "400", description = "Filtro invalido (falta from o to, from posterior a to, "
+                    + "type o status desconocido)")
     })
     @GetMapping
     public ResponseEntity<FinancialSummaryResource> getSummary(
             @RequestParam UUID ownerId,
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
-            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to) {
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to,
+            @RequestParam(required = false) FinancialTransactionType type,
+            @RequestParam(required = false) FinancialTransactionStatus status) {
         if ((from == null) != (to == null)) {
             throw new IllegalArgumentException("Both 'from' and 'to' must be provided to filter by period");
         }
 
-        var summary = queryService.handle(new GetFinancialSummaryByOwnerQuery(ownerId, from, to));
+        var summary = queryService.handle(new GetFinancialSummaryByOwnerQuery(ownerId, from, to, type, null, status));
         var transactions = summary.transactions().stream()
                 .map(TransactionResourceFromEntityAssembler::toResourceFromEntity)
                 .toList();
-        var message = summary.hasMovements() ? null : NO_MOVEMENTS_MESSAGE;
+        var filteredByTypeOrStatus = type != null || status != null;
+        var emptyMessage = filteredByTypeOrStatus ? NO_MATCHING_MOVEMENTS_MESSAGE : NO_MOVEMENTS_MESSAGE;
+        var message = summary.hasMovements() ? null : emptyMessage;
 
         return ResponseEntity.ok(new FinancialSummaryResource(
                 ownerId, summary.totalIncome(), summary.totalExpense(), summary.netBalance(), transactions,
@@ -84,8 +94,8 @@ public class FinancialTransactionController {
     @Operation(summary = "Anular un movimiento financiero",
             description = "US-31: marca el movimiento como anulado sin borrarlo; deja de sumar en el balance.")
     @ApiResponses({
-        @ApiResponse(responseCode = "204", description = "Movimiento anulado"),
-        @ApiResponse(responseCode = "400", description = "El movimiento no existe o ya estaba anulado")
+            @ApiResponse(responseCode = "204", description = "Movimiento anulado"),
+            @ApiResponse(responseCode = "400", description = "El movimiento no existe o ya estaba anulado")
     })
     @PostMapping("/{id}/void")
     public ResponseEntity<Void> voidTransaction(@PathVariable UUID id) {
