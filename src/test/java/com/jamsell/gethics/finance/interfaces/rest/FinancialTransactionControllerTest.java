@@ -10,6 +10,8 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
 import org.springframework.context.annotation.Import;
+import org.springframework.data.domain.Sort;
+import org.springframework.data.jpa.domain.Specification;
 import org.springframework.security.test.context.support.WithMockUser;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
@@ -21,6 +23,7 @@ import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -100,5 +103,60 @@ class FinancialTransactionControllerTest {
     void missingOwnerIdReturns400() throws Exception {
         getSummary("").andExpect(status().isBadRequest());
     }
-}
 
+    // ---- US-41: filtro por tipo, estado y rango de fechas -------------------------------------------------
+
+    @Test
+    void typeStatusAndPeriodFilterReturnsOnlyTheMatchingMovementsAndTheirBalance() throws Exception {
+        var financialManagement = new FinancialManagement(ownerId);
+        var expense = financialManagement.register(FinancialTransactionType.EXPENSE, new BigDecimal("50.00"),
+                "Feed", LocalDate.of(2026, 9, 10), null);
+        when(financialManagementRepository.findByOwnerId(ownerId)).thenReturn(Optional.of(financialManagement));
+        when(financialTransactionRepository.findAll(any(Specification.class), any(Sort.class)))
+                .thenReturn(List.of(expense));
+
+        getSummary("?ownerId=" + ownerId + "&type=EXPENSE&status=ACTIVE&from=2026-09-01&to=2026-09-30")
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.totalIncome").value(0))
+                .andExpect(jsonPath("$.totalExpense").value(50.00))
+                .andExpect(jsonPath("$.balance").value(-50.00))
+                .andExpect(jsonPath("$.message").doesNotExist())
+                .andExpect(jsonPath("$.transactions.length()").value(1));
+    }
+
+    @Test
+    void voidedStatusListsTheVoidedMovements() throws Exception {
+        var financialManagement = new FinancialManagement(ownerId);
+        var voided = financialManagement.register(FinancialTransactionType.INCOME, new BigDecimal("100.00"),
+                "Milk sale", LocalDate.of(2026, 9, 15), null);
+        voided.voidTransaction();
+        when(financialManagementRepository.findByOwnerId(ownerId)).thenReturn(Optional.of(financialManagement));
+        when(financialTransactionRepository.findAll(any(Specification.class), any(Sort.class)))
+                .thenReturn(List.of(voided));
+
+        getSummary("?ownerId=" + ownerId + "&status=VOIDED")
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.transactions.length()").value(1))
+                .andExpect(jsonPath("$.totalIncome").value(100.00));
+    }
+
+    @Test
+    void aFilterWithoutMatchesReturnsAnEmptyListZeroBalanceAndTheCriterionMessage() throws Exception {
+        var financialManagement = new FinancialManagement(ownerId);
+        when(financialManagementRepository.findByOwnerId(ownerId)).thenReturn(Optional.of(financialManagement));
+        when(financialTransactionRepository.findAll(any(Specification.class), any(Sort.class)))
+                .thenReturn(List.of());
+
+        getSummary("?ownerId=" + ownerId + "&type=INCOME&status=VOIDED&from=2026-01-01&to=2026-01-31")
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.balance").value(0))
+                .andExpect(jsonPath("$.transactions").isEmpty())
+                .andExpect(jsonPath("$.message").value("No existen movimientos para el criterio seleccionado."));
+    }
+
+    @Test
+    void anUnknownTypeOrStatusReturns400() throws Exception {
+        getSummary("?ownerId=" + ownerId + "&type=OTHER").andExpect(status().isBadRequest());
+        getSummary("?ownerId=" + ownerId + "&status=DELETED").andExpect(status().isBadRequest());
+    }
+}
