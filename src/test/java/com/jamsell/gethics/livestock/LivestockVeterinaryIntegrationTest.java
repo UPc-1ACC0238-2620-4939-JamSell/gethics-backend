@@ -13,6 +13,7 @@ import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilde
 
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.time.Clock;
 import java.util.UUID;
 
 import static org.hamcrest.Matchers.containsString;
@@ -42,11 +43,12 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 })
 @AutoConfigureMockMvc
 class LivestockVeterinaryIntegrationTest {
-
     @Autowired
     MockMvc mvc;
     @Value("${spring.datasource.url}")
     String datasourceUrl;
+    @Autowired
+    Clock clock;
 
     private final UUID owner = UUID.randomUUID();
     private final UUID vet = UUID.randomUUID();
@@ -59,6 +61,11 @@ class LivestockVeterinaryIntegrationTest {
 
     private String read(ResultActions actions, String path) throws Exception {
         return JsonPath.read(actions.andReturn().getResponse().getContentAsString(), path);
+    }
+
+    /** "Hoy" segun el mismo Clock (zona configurada) que usa el servicio de venta, no segun el reloj del servidor. */
+    private LocalDate todayInLima() {
+        return LocalDate.now(clock);
     }
 
     private UUID farm(UUID ownerId, String name, String location) throws Exception {
@@ -248,7 +255,7 @@ class LivestockVeterinaryIntegrationTest {
         var ownerId = UUID.randomUUID();
         var farmId = farm(ownerId, "Venta-" + tag(), "Ica");
         var id = animal(tag(), farmId);
-        var today = LocalDate.now();
+        var today = todayInLima();
 
         var created = sale(id, "{\"price\":1200.50,\"saleDate\":\"" + today + "\"}").andExpect(status().isCreated())
                 .andExpect(jsonPath("$.status").value("SOLD"))
@@ -269,7 +276,7 @@ class LivestockVeterinaryIntegrationTest {
     void anInvalidPriceIsA400AndNeitherTheAnimalNorTheBalanceChange() throws Exception {
         var ownerId = UUID.randomUUID();
         var id = animal(tag(), farm(ownerId, "Venta-" + tag(), "Ica"));
-        var today = LocalDate.now();
+        var today = todayInLima();
 
         sale(id, "{\"price\":0,\"saleDate\":\"" + today + "\"}").andExpect(status().isBadRequest());
         sale(id, "{\"price\":-10,\"saleDate\":\"" + today + "\"}").andExpect(status().isBadRequest());
@@ -283,7 +290,7 @@ class LivestockVeterinaryIntegrationTest {
     @Test
     void anAnimalWithoutFarmNeedsTheOwnerToRegisterTheIncome() throws Exception {
         var id = animal(tag(), null);
-        var today = LocalDate.now();
+        var today = todayInLima();
 
         sale(id, "{\"price\":10,\"saleDate\":\"" + today + "\"}").andExpect(status().isBadRequest());
         mvc.perform(get("/api/v1/animals/" + id)).andExpect(jsonPath("$.status").value("ACTIVE"));
@@ -301,9 +308,9 @@ class LivestockVeterinaryIntegrationTest {
         var id = animal(tag(), farm(ownerId, "Venta-" + tag(), "Ica"));
         var date = LocalDate.now().plusDays(25);
         scheduledEvent(id, date);
-        sale(id, "{\"price\":10,\"saleDate\":\"" + LocalDate.now() + "\"}").andExpect(status().isCreated());
+        sale(id, "{\"price\":10,\"saleDate\":\"" + todayInLima() + "\"}").andExpect(status().isCreated());
 
-        sale(id, "{\"price\":10,\"saleDate\":\"" + LocalDate.now() + "\"}").andExpect(status().isConflict())
+        sale(id, "{\"price\":10,\"saleDate\":\"" + todayInLima() + "\"}").andExpect(status().isConflict())
                 .andExpect(jsonPath("$.message").value("El animal ya fue vendido."));
         mvc.perform(delete("/api/v1/animals/" + id)).andExpect(status().isConflict());
         json(put("/api/v1/animals/" + id), "{\"breed\":\"Jersey\",\"birthDate\":\"2024-01-01\"}")
@@ -315,7 +322,7 @@ class LivestockVeterinaryIntegrationTest {
 
     @Test
     void saleOfAnUnknownAnimalIs404() throws Exception {
-        sale(UUID.randomUUID(), "{\"price\":10,\"saleDate\":\"" + LocalDate.now() + "\"}")
+        sale(UUID.randomUUID(), "{\"price\":10,\"saleDate\":\"" + todayInLima() + "\"}")
                 .andExpect(status().isNotFound());
     }
 
@@ -566,3 +573,4 @@ class LivestockVeterinaryIntegrationTest {
                 .andExpect(status().isBadRequest());
     }
 }
+
